@@ -1,3 +1,64 @@
+## Building MC/DC
+
+### Prerequisites
+
+You need standard Memcached build dependencies plus Zstandard.
+
+Supported toolchains:
+-	GCC 11+  / Clang 14+
+-	libevent ≥ 2.1, libzstd ≥ 1.5
+
+Tested on Linux (x86-64 / aarch64) and macOS (arm64 / x86-64)
+
+## Build
+
+```
+git clone https://github.com/VladRodionov/mcdc.git
+cd mcdc
+git checkout mcdc
+```
+
+Linux(Ubuntu):
+```bash
+sudo apt-get update
+sudo apt-get install -y build-essential autotools-dev pkgconf autoconf automake libtool m4 autoconf-archive \
+    libevent-dev libzstd-dev
+./autogen.sh
+./configure --with-zstd --with-libevent
+make
+```
+
+MacOS - use `build-mac.sh` to build (script relies on `brew` package manager)
+
+## Running MC/DC
+
+Once built, you can start **MC/DC** the same way as Memcached, with a few additional options for compression and configuration.
+
+### Start MC/DC normally
+```bash
+./memcached -v -m 4096 -z path-mcdc-config-file
+```
+
+### Start MC/DC with compression disabled (vanilla memcached)
+
+```bash
+./memcached -v -m 4096 -o mcdc_disabled
+```
+
+The -o mcdc_disabled option disables the entire MC/DC runtime (all compression, training, and stats hooks are bypassed).
+Useful for A/B testing or debugging.
+
+### Available MC/DC Commands
+
+| Command | Description |
+|----------|-------------|
+| **`mcdc stats [namespace] [json]`** | Displays compression and dictionary statistics. Use `global` for overall stats. |
+| **`mcdc config [json]`** | Prints current configuration parameters and their current runtime values. |
+| **`mcdc ns`** | Lists all active namespaces. |
+| **`mcdc reload [json]`** | Reloads manifests and dictionaries from disk without restarting the server. |
+| **`mcdc sampler [start stop status] [json]`** | Start, stop or request sampler status. Collecting data for external training. `status` supports JSON format output|
+
+
 ## System Design
 
 MC/DC extends Memcached with dictionary-based compression, enabling higher memory efficiency with minimal overhead.
@@ -439,6 +500,20 @@ zstd --train samples/* -o dicts/new_dict_2025_10_17.dict --maxdict=131072
 ```bash
 printf "mcdc reload\r\n" | nc host port
 ```
+
+### Sample File Format
+
+Each sample file contains multiple entries, where every record follows this binary structure:
+
+| Field | Size (bytes) | Description |
+|--------|---------------|-------------|
+| **Key Length** | 4 (LE) | Unsigned 32-bit integer — length of the key in bytes (little-endian). |
+| **Value Length** | 4 (LE) | Unsigned 32-bit integer — length of the value in bytes (little-endian). |
+| **Key Data** | *variable* | Raw key bytes (not null-terminated). |
+| **Value Data** | *variable* | Raw value bytes (exactly `Value Length`). |
+
+Each subsequent record begins immediately after the previous value field.  
+This compact format minimizes overhead and simplifies parsing for external trainers.
 
 ### `mcdc reload` command
 
