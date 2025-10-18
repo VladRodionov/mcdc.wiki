@@ -127,7 +127,7 @@ flowchart TD
 | **GC Thread** | Garbage collection | Cleans up outdated or underperforming dictionaries, ensuring that disk and memory resources remain balanced. |
 | **Dictionary Store** | Dictionary management | Manages loading, reloading, and activation of Zstd dictionaries from disk. Parses manifest (`.mf`) files, tracks dictionary metadata, and handles runtime mapping of key prefixes (namespaces) to dictionary IDs. |
 | **Efficiency Module** | Compression analytics | Continuously evaluates compression efficiency, tracking ratio trends and savings. Interfaces with the Stats module. |
-| **Stats Module** | Observability | Maintains counters for compression/decompression operations, dictionary hit/miss rates, and EWMA-based efficiency metrics. Visible through `mcz stats` command. |
+| **Stats Module** | Observability | Maintains counters for compression/decompression operations, dictionary hit/miss rates, and EWMA-based efficiency metrics. Visible through `mcdc stats` command. |
 | **Integration Hooks** | Memcached link points | MC/DC integrates into the Memcached protocol handlers, storage engine/extstore, and slab allocator. Compression hooks are invoked transparently during item allocation and I/O. |
 
 ### Threading Model
@@ -262,7 +262,8 @@ flowchart TB
     T3 -->|No| G2
     A2 --> G1
 ```
-Key signals
+Key details:
+
 - Activation gated by measured gain (e.g., ratio improvement vs. previous dictionary) - To Be Implemented.
 - GC Thread retires stale/low-hit dictionaries to keep RAM/SSD bounded.
 
@@ -280,23 +281,6 @@ flowchart TB
 ```
 - EWMA (Exponential Weighted Moving Average) smooths spiky workloads.
 - Training fires when windows are “mature” enough to be meaningful.
-
-### Concurrency & Contention Model
-
-```mermaid
-stateDiagram-v2
-    [*] --> Idle
-    Idle --> Sampling : sample()
-    Sampling --> Idle : queue full?
-    Idle --> Training : thresholds met
-    Training --> Validating : A/B test
-    Validating --> Idle : activate or discard
-    Idle --> GC_Scan : periodic
-    GC_Scan --> Idle : reclaim/quarantine done
-```
-
-- Data path stays lock-free with atomic dictionary pointers and RCU-style (Read-Copy-Update) swaps on activation.
-- Trainer/GC operate in the background; no I/O thread blocking.
 
 ## MC/DC Configuration Guide
 
@@ -384,7 +368,7 @@ Start `mcdc` with a user-provided configuration file:
 | `sample_p` | `fraction` | Probability of sampling each write. | Start with `0.01–0.05`; adjust by workload. |
 | `sample_window_duration` | `seconds` | Time window for sampling duration. | 0 - no time limit |
 | `spool_dir` | `path` | Directory where sample files are stored. | Must be writable; shared with external trainer. |
-| `spool_max_bytes` | `size` | Maximum file size for samples. | Prevents disk overgrowth; 64 MB–2 GB typical. |
+| `spool_max_bytes` | `size` | Maximum file size for samples. | Prevents disk overgrowth; 64–256 MB typical. |
 
 
 ### Typical Setups
