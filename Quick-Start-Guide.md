@@ -317,7 +317,7 @@ printf "mcdc config [json]\r\n" | nc 127.0.0.1 11211
 
 #### 1) Internal Training (fully automatic)
 
-```bash
+```ini
 enable_comp=true
 enable_dict=true
 dict_dir=/var/lib/mcdc/dicts
@@ -341,7 +341,7 @@ Use `printf "mcdc stats json\r\n" | nc ...` to monitor gain and hits.
 
 #### 2) External Training (offline build + online reload)
 
-```bash
+```ini
 enable_comp=true
 enable_dict=true
 dict_dir=/var/lib/mcdc/dicts
@@ -459,3 +459,191 @@ After reload, MC/DC rescans the directory and registers all valid new dictionari
 | **Training** | Optional External | You can disable internal trainer (`enable_training=false`) and rely on external pipelines. |
 | **Reloading** | Built-in | `mcdc reload` dynamically loads new or updated dictionaries into memory. |
 | **Activation** | Automatic | Once reloaded, new dictionaries become immediately available for matching namespaces. |
+
+## Dictionary Manifests
+
+### What is a Manifest File?
+
+Each MC/DC dictionary directory (dict_dir) contains one or more trained .dict files and a manifest files .mf. Each dictionary file 
+has a manifest file with the same name and different extension .mf. Example of a content `dict_dir`:
+
+```bash
+-rw-r--r--@  1 vrodionov  staff   262144 Oct  9 13:35 airbnb.dict
+-rw-r--r--@  1 vrodionov  staff      119 Sep 28 21:01 airbnb.mf
+-rw-r--r--@  1 vrodionov  staff   262144 Oct 12 20:44 amazon.dict
+-rw-r--r--@  1 vrodionov  staff      135 Oct 12 21:30 amazon.mf
+-rw-r--r--@  1 vrodionov  staff   262144 Oct 12 20:42 arxiv.dict
+-rw-r--r--@  1 vrodionov  staff      117 Oct 12 21:16 arxiv.mf
+-rw-r--r--@  1 vrodionov  staff  1048576 Oct 12 22:51 dblp.dict
+-rw-r--r--@  1 vrodionov  staff      115 Oct 12 21:16 dblp.mf
+-rw-r--r--@  1 vrodionov  staff   262144 Oct 12 20:52 github.dict
+-rw-r--r--@  1 vrodionov  staff      120 Oct 12 21:16 github.mf
+-rw-r--r--@  1 vrodionov  staff   262144 Oct 12 21:12 ohio.dict
+-rw-r--r--@  1 vrodionov  staff      115 Oct 12 21:16 ohio.mf
+-rw-r--r--@  1 vrodionov  staff   262144 Oct  9 13:36 reddit.dict
+-rw-r--r--@  1 vrodionov  staff      119 Oct  9 13:40 reddit.mf
+-rw-r--r--@  1 vrodionov  staff   262144 Oct  9 13:36 spotify.dict
+-rw-r--r--@  1 vrodionov  staff      121 Oct  9 12:57 spotify.mf
+```
+> Identical file names is just a convention not a strict rule.
+
+Manifest file format is a simple list of name-value pairs. Example (dict.mf):
+
+```ini
+dict_file = arxiv.dict
+namespaces = arxiv:
+created = 2025-10-13T04:16:52Z
+level = 3
+id = 6
+```
+
+- `dict_file` — Dictionary file name (e.g., `tweets.dict` or `airbnb.dict`).  
+- `namespaces` — List of namespaces (see next section). If none are defined, this must include the `default` namespace.  
+- `created` — Date and time of file creation in **RFC 3339** format (required for version tracking and GC decisions).  
+- `id` — Dictionary ID assigned by the MC/DC runtime. When a file is created during external training, omit this field or set it to `0`.  
+
+Manifest file acts as a bridge between MC/DC runtime and external dictionary trainers — enabling safe reloads and validation.
+
+### Why Manifests Are Important
+
+| Role | Description |
+|------|-------------|
+| **Assign persistent dictionary IDs** | MC/DC loads `id` field from the manifest so clients and internal modules refer to stable identifiers across reloads. |
+| **Validate dictionary integrity** (TBI)| Ensures file size and checksum match expectations; prevents using corrupted or partial `.dict` files. |
+| **Auto-map namespaces** | Each dictionary can be tied to a namespace (like `twitter` or `airbnb`), enabling efficient per-namespace compression. |
+| **Support `mcdc reload`** | When `mcdc reload` is called, the manifest is re-read to discover any new dictionaries or updated metadata. |
+| **Track efficiency and retention** (TBI)| Manifests persist efficiency gains (`gain`) and timestamps for GC and retraining logic. |
+
+> TBI - To Be Implemented
+
+### Manifest Update Workflow
+
+| Step | Who Updates It | What Happens |
+|------|----------------|---------------|
+| 1 | **Trainer Thread (internal)** | Adds new dictionary entry after successful internal training. |
+| 2 | **External Trainer (offline process)** | Creates new manifest file describing new `.dict` file  before deployment. |
+| 3 | **`mcdc reload` (runtime)** | MC/DC parses the manifest, verifies files, assigns IDs, and loads new dictionaries into memory. |
+| 4 | **GC Thread (periodic)** | Updates manifest on disk when obsolete dictionaries are retired (`retired_at`). |
+
+## Namespaces in MC/DC
+
+In MC/DC, a namespace represents a group of cache keys that share similar structure and content patterns — and therefore benefit from the same compression dictionary. Namespaces are defined explicitly in manifest (.mf) files, which are placed in the dictionary directory (dict_dir) alongside .dict files.
+MC/DC doesn’t “discover” namespaces from live keys — it loads them from manifests, ensuring deterministic, reproducible dictionary assignment.
+
+
+### Example of a single namespace
+
+```ini
+dict_file = twitter.dict
+namespaces = twitter
+created = 2025-10-13T04:16:52Z
+level = 3
+id = 6
+```
+
+> Notes:
+>- Multiple prefixes can be listed in the same line, separated by commas.
+>- The dictionary file (.dict) must exist in the same directory as its .mf.
+>- MC/DC ignores comments (# ...) and blank lines.
+>- .mf files are simple key=value text pairs — no JSON, no escaping.
+
+### Example: Multiple Namespaces per Dictionary
+
+```bash
+/var/lib/mcdc/dicts/
+├── dict_social_2025_10_17.dict
+├── dict_social_2025_10_17.mf
+├── dict_arxiv_2025_10_17.dict
+├── dict_arxiv_2025_10_17.mf
+└── dict_default_2025_10_01.mf
+```
+
+dict_social_2025_10_17.mf:
+
+```ini
+id=42
+namespace=twitter:,reddit:,facebook:
+dict_file=dict_social_2025_10_17.dict
+```
+
+This dictionary will be used for keys like:
+
+```bash
+twitter:user:1234
+reddit:comment:5678
+facebook:feed:9999
+```
+
+### Runtime Behavior
+
+When MC/DC starts (or when mcdc reload is executed):
+
+1. It scans the dict_dir for all *.mf files.
+2. For each file:
++ Reads the dictionary metadata.
++ Parses the namespace field (list of prefixes).
++ Loads and registers the corresponding .dict file.
+3. Creates an internal mapping:
+
+```bash
+prefix → dict_id → dictionary file
+```
+4. Future SET and GET operations look up dictionary by prefix match.
+
+### Namespace Matching Rules
+
+| Stage | Behavior |
+|--------|-----------|
+| **Lookup** | When compressing or decompressing, MC/DC compares the key prefix against the loaded namespace list. |
+| **Priority** | If multiple dictionaries specify overlapping prefixes, the first loaded manifest wins (future versions may support priority order). |
+| **Fallback** | Keys that don’t match any prefix fall into the built-in **`default`** namespace (no dictionary or plain Zstd compression). |
+| **Reload** | When `mcdc reload` runs, the mapping is rebuilt from manifests — newly added prefixes or dictionaries become active instantly. |
+
+### Viewing Namespaces
+
+You can inspect all active namespaces and their dictionaries with:
+
+```bash
+printf "mcdc ns\r\n" | nc host port
+```
+
+Example of output:
+
+```bash
+MCDC-NS global
+MCDC-NS arxiv:
+MCDC-NS ohio:
+MCDC-NS dblp:
+MCDC-NS twitter:
+MCDC-NS airbnb:
+MCDC-NS amazon_product_reviews:
+MCDC-NS reddit:
+MCDC-NS spotify:
+MCDC-NS github:
+MCDC-NS default
+END
+```
+
+`global` is a **pseudo-namespace** that is always present for the purpose of global statistics.  
+If you need overall statistics information, use `global` as the namespace name in the `mcdc stats ...` command.  
+
+```bash
+printf "mcdc stats global json\r\n" | nc host port
+```
+
+`default` is a **namespace** for all keys that do not belong to any dedicated namespace.  
+It is always present among the active namespaces and serves as the fallback scope for unclassified keys. 
+
+> **Note:** The MC/DC internal dictionary trainer generates dictionaries only for the `default` namespace.  
+> All other dictionaries—those associated with specific namespaces—must be trained externally.  
+> You may also train external dictionaries for the `default` namespace if you prefer finer control or custom training logic. 
+
+### Summary
+
+| Concept | Description |
+|----------|-------------|
+| **Namespace** | Key prefix that defines which dictionary to use. |
+| **Source** | Defined explicitly in `.mf` manifest files. |
+| **Runtime mapping** | Built at startup or reload; maps prefixes → `dict_id`. |
+| **Default namespace** | Used when a key has no matching prefix. |
+| **Extensible design** | Future support for regex and grouping schemes. | 
