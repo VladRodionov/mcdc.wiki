@@ -572,7 +572,7 @@ id = 6
 - `dict_file` — Dictionary file name (e.g., `tweets.dict` or `airbnb.dict`).  
 - `namespaces` — List of namespaces (see next section). If none are defined, this must include the `default` namespace.  
 - `created` — Date and time of file creation in **RFC 3339** format (required for version tracking and GC decisions).  
-- 'level' - compression level a dictionary was trained with.
+- `level` - compression level a dictionary was trained with.
 - `id` — Dictionary ID assigned by the MC/DC runtime. When a file is created during external training, omit this field or set it to `0`.  
 
 Manifest file acts as a bridge between MC/DC runtime and external dictionary trainers — enabling safe reloads and validation.
