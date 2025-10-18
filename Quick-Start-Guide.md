@@ -301,7 +301,7 @@ Start `mcdc` with a user-provided configuration file:
 | Option | Type | Purpose / Effect | Tips |
 |--------|------|------------------|------|
 | `enable_training` | `bool` | Enables internal trainer thread. | Disable when using external dictionary pipeline. |
-| `retraining_interval_s` | `duration` | Minimum time between training cycles. | 1–4 h recommended for production. |
+| `retraining_interval` | `duration` | Minimum time between training cycles. | 1–4 h recommended for production. |
 | `min_training_size` | `bytes` | Minimum accumulated sample bytes before training starts. | Leave `0` to rely on trainer logic; otherwise 8–64 MB typical. |
 | `ewma_alpha` | `fraction` | Smoothing factor for compression efficiency trend. | `0.2` = moderate smoothing. |
 | `retrain_drop` | `fraction` | Relative efficiency drop to trigger re-training. | `0.05-0.1` is common; 0.12 = 12 % decrease. |
