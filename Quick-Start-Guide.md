@@ -87,8 +87,8 @@ The lifecycle of compressed data follows this sequence:
 You can inspect MC/DC state at runtime using:
 
 ```bash
-printf "mcdc stats json\r\n" | nc localhost 11211
-printf "mcdc config json\r\n" | nc localhost 11211
+printf "mcdc stats [namespace] [json]\r\n" | nc localhost 11211
+printf "mcdc config [json]\r\n" | nc localhost 11211
 printf "mcdc ns\r\n" | nc localhost 11211
 ```
 
@@ -195,10 +195,10 @@ flowchart TB
     A2 --> G1
 ```
 Key signals
-- Activation gated by measured gain (e.g., ratio improvement vs. plain zstd) - To Be Implemented.
+- Activation gated by measured gain (e.g., ratio improvement vs. previous dictionary) - To Be Implemented.
 - GC Thread retires stale/low-hit dictionaries to keep RAM/SSD bounded.
 
-Note: Currently MC/DC runtime does not perform A/B evaluation of a new dictionary and register it as a new current dictionary for "default" namespace. This feature is TBI (To Be Implemented).
+Note: Currently MC/DC runtime does not perform A/B evaluation of a new dictionary and register it as a new current dictionary for "default" namespace. A/B evaluation is TBI (To Be Implemented).
 
 ### Efficiency Computation (High-Level)
 
@@ -269,6 +269,12 @@ Validate at runtime:
 
 ```bash
 printf "mcdc config [json]\r\n" | nc 127.0.0.1 11211
+```
+
+Start `mcdc` with a user-provided configuration file:
+
+```bash
+./memcached -z path-to-mcdc-config-file
 ```
 
 ### Units & Types
