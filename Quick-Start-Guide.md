@@ -194,6 +194,268 @@ flowchart TB
     T3 -->|No| G2
     A2 --> G1
 ```
+Key signals
+- Activation gated by measured gain (e.g., ratio improvement vs. plain zstd) - To Be Implemented.
+- GC Thread retires stale/low-hit dictionaries to keep RAM/SSD bounded.
 
 Note: Currently MC/DC runtime does not perform A/B evaluation of a new dictionary and register it as a new current dictionary for "default" namespace. This feature is TBI (To Be Implemented).
 
+### Efficiency Computation (High-Level)
+
+```mermaid
+flowchart TB
+    E1[Default namespace metrics] --> E2[Rolling windows]
+    E2 --> E3[EWMA ratios: comp_ratio, bytes_saved]
+    E3 --> E4[Trigger thresholds: min_training_size, retraining_interval_s]
+    E4 -->|true| TQ[Queue training job]
+    E4 -->|false| NOP[No-op]
+```
+- EWMA (Exponential Weighted Moving Average) smooths spiky workloads.
+- Training fires when windows are “mature” enough to be meaningful.
+
+### Concurrency & Contention Model
+
+```mermaid
+stateDiagram-v2
+    [*] --> Idle
+    Idle --> Sampling : sample()
+    Sampling --> Idle : queue full?
+    Idle --> Training : thresholds met
+    Training --> Validating : A/B test
+    Validating --> Idle : activate or discard
+    Idle --> GC_Scan : periodic
+    GC_Scan --> Idle : reclaim/quarantine done
+```
+
+- Data path stays lock-free with atomic dictionary pointers and RCU-style (Read-Copy-Update) swaps on activation.
+- Trainer/GC operate in the background; no I/O thread blocking.
+
+## MC/DC Configuration Guide
+
+This guide explains every MC/DC runtime option, how they interact, and safe defaults.  
+MC/DC reads a simple `key=value` config file (one per line, `#` for comments).
+
+
+### Quick Start
+
+```ini
+# Core
+enable_comp=true
+enable_dict=true
+dict_dir=../dict-data
+dict_size=1M
+comp_level=3
+min_comp_size=32
+max_comp_size=256K
+
+# Training (internal)
+enable_training=true
+retraining_interval=2h
+min_training_size=0
+ewma_alpha=0.20
+retrain_drop=0.12
+train_mode=fast         # 'fast' or 'optimize'
+dict_retain_max=8
+
+# Sampling (for training & external pipelines)
+enable_sampling=true
+sample_p=0.02
+sample_window_duration=100
+spool_dir=./samples
+spool_max_bytes=64MB
+```
+
+Validate at runtime:
+
+```bash
+printf "mcdc config [json]\r\n" | nc 127.0.0.1 11211
+```
+
+### Units & Types
+
+- Booleans: true|false (case-insensitive)
+- Durations: Xs, Xm, Xh (e.g., 90s, 15m, 2h)
+- Sizes: integers with suffix K, M, G or KB, MB, GB (e.g., 256K, 1M, 64MB)
+- Fractions: decimals in [0.0 .. 1.0] (e.g., 0.20)
+
+### A) Core Compression
+
+| Option | Type | Purpose / Effect | Tips |
+|--------|------|------------------|------|
+| `enable_comp` | `bool` | Master switch for compression. | Set `true` to activate MC/DC data path. |
+| `enable_dict` | `bool` | Enables dictionary-based compression (vs. plain Zstd). | Requires `dict_dir` to be set. Works with or without internal training. |
+| `dict_dir` | `path` | Directory with dictionaries (`.dict`) and manifests (`.mf`). | Required when `enable_dict=true`. Used by `mcdc reload`. |
+| `dict_size` | `size` | Target Zstd dictionary size (e.g., `64K`, `128K`, `1M`). | 64–256 KB is typical; larger is not always better. |
+| `comp_level` | `int` | Zstd compression level (1–22). | `1–3` fast, `4–7` better ratio. |
+| `min_comp_size` | `bytes` | Minimum item size to compress. | 32 B works well for small-object caches. |
+| `max_comp_size` | `bytes` | Maximum item size to compress. | 128–256 KB typical, depends on data; prevents high CPU usage on huge items. |
+
+### B) Training (Internal)
+
+| Option | Type | Purpose / Effect | Tips |
+|--------|------|------------------|------|
+| `enable_training` | `bool` | Enables internal trainer thread. | Disable when using external dictionary pipeline. |
+| `retraining_interval_s` | `duration` | Minimum time between training cycles. | 1–4 h recommended for production. |
+| `min_training_size` | `bytes` | Minimum accumulated sample bytes before training starts. | Leave `0` to rely on trainer logic; otherwise 8–64 MB typical. |
+| `ewma_alpha` | `fraction` | Smoothing factor for compression efficiency trend. | `0.2` = moderate smoothing. |
+| `retrain_drop` | `fraction` | Relative efficiency drop to trigger re-training. | `0.05-0.1` is common; 0.12 = 12 % decrease. |
+| `train_mode` | `enum` | `fast` or `optimize` training algorithm. | `fast` = less CPU, quicker; `optimize` = higher ratio. |
+| `dict_retain_max` | `int` | Max active dictionaries to keep per namespace. | Use `8-12` to cap memory footprint. |
+
+### C) Sampling (Internal + External)
+
+| Option | Type | Purpose / Effect | Tips |
+|--------|------|------------------|------|
+| `enable_sampling` | `bool` | Collects samples of cached data for training/analysis. | Required for external trainers. |
+| `sample_p` | `fraction` | Probability of sampling each write. | Start with `0.01–0.05`; adjust by workload. |
+| `sample_window_duration` | `seconds` | Time window for sampling duration. | 0 - no time limit |
+| `spool_dir` | `path` | Directory where sample files are stored. | Must be writable; shared with external trainer. |
+| `spool_max_bytes` | `size` | Maximum file size for samples. | Prevents disk overgrowth; 64 MB–2 GB typical. |
+
+
+### Typical Setups
+
+#### 1) Internal Training (fully automatic)
+
+```bash
+enable_comp=true
+enable_dict=true
+dict_dir=/var/lib/mcdc/dicts
+
+enable_training=true
+enable_sampling=true
+spool_dir=/var/lib/mcdc/samples
+spool_max_bytes=64MB
+retraining_interval=2h
+dict_size=128K
+comp_level=3
+min_comp_size=64
+max_comp_size=256K
+ewma_alpha=0.20
+retrain_drop=0.12
+train_mode=fast
+dict_retain_max=8
+```
+
+Use `printf "mcdc stats json\r\n" | nc ...` to monitor gain and hits.
+
+#### 2) External Training (offline build + online reload)
+
+```bash
+enable_comp=true
+enable_dict=true
+dict_dir=/var/lib/mcdc/dicts
+
+enable_training=false      # external only
+enable_sampling=true       # still collect samples
+spool_dir=/var/lib/mcdc/samples
+spool_max_bytes=100MB
+
+dict_size=128K
+comp_level=3
+min_comp_size=64
+max_comp_size=256K
+```
+
+Start sampling:
+
+```bash
+printf "mcdc sampler start\r\n" | nc host port
+```
+
+Sampling status:
+
+```bash
+printf "mcdc sampler status [json]\r\n" | nc host port
+```
+
+Stop sampling:
+
+```bash
+printf "mcdc sampler stop\r\n" | nc host port
+```
+
+Workflow:
+
+1. let sampling run → export spool_dir/ to trainer
+2. train dicts offline → place .dict + .mf in dict_dir
+3. printf "mcdc reload\r\n" | nc host port
+
+#### Troubleshooting
+
+- “dictionary directory is not specified”. Set dict_dir when enable_dict=true.
+- No improvement from dictionaries. Increase sample_p, extend sample_window_duration, try train_mode=optimize, or adjust dict_size (experiment with 64K–256K).
+- High CPU. Lower comp_level, raise min_comp_size, or increase retraining_interval.
+- Reload doesn’t see new dicts. Ensure .dict and .mf are in dict_dir, correct permissions, then run mcdc reload.
+- Text meta reports compressed size. Some meta commands may temporarily report compressed size; known issue tracked.
+
+#### Security & Ops Notes
+
+- Ensure dict_dir and spool_dir are writable only by the memcached user.
+- Keep backups of manifests (*.mf) and version dictionaries alongside releases.
+- For multi-node fleets, distribute updated dicts/manifests consistently, then mcdc reload per node.
+
+## External Training
+
+External training means you decouple dictionary generation from the cache node:
+
+1. **Sampling**: MC/DC can still collect representative samples using its internal sampler (enable_sampling=true).
+These samples are stored in spool_dir for offline processing.
+
+```bash
+printf "mcdc sampler start\r\n" | nc host port
+```
+
+Check periodically status:
+
+```bash
+printf "mcdc sampler status\r\n" | nc host port
+{
+"configured": true,
+"running": false,
+"bytes_written": 65432100,
+"queue_collected": 65432100,
+"path": "./samples/mcz_samples_20251017_190034.bin"
+}
+
+```
+
+2. **External Trainer**: The samples are transferred to an external training system (e.g., a workstation or cluster) where larger, more accurate dictionaries can be trained using the Zstd CLI or a custom script:
+
+```bash
+zstd --train samples/* -o dicts/new_dict_2025_10_17.dict --maxdict=131072
+```
+
+3. **Deployment**: The resulting .dict and .mf (manifest, more about manifest files in a later sections) files are copied into MC/DC’s configured dict_dir on each node.
+
+4. **Reload**: Run `mcdc reload` to refresh in-memory dictionaries:
+
+```bash
+printf "mcdc reload\r\n" | nc host port
+```
+
+### `mcdc reload` command
+
+`mcdc reload` is used to refresh the in-memory dictionary registry at runtime — without restarting the server.
+It scans the configured dictionary directory (dict_dir) and loads any new or updated dictionary files that have been added externally.
+This command is essential when external training pipelines are used to generate new Zstandard dictionaries outside of MC/DC’s internal trainer.
+
+MC/DC automatically manages its own dictionaries when enable_training=true.
+However, in advanced production environments, dictionary training may happen externally, on separate systems or data snapshots — for example:
+
++ Using offline training jobs on larger datasets (e.g., Spark, MapReduce, or Python scripts).
++ Manually curated dictionaries optimized for specific namespaces or tenants.
++ Periodic retraining outside of MC/DC to minimize CPU usage on the cache node (if you run cache nodes in containers with limited resources).
+
+When new .dict files are produced and copied into the MC/DC dict_dir, they remain unrecognized until `mcdc reload` is issued.
+After reload, MC/DC rescans the directory and registers all valid new dictionaries, making them immediately available for compression.
+
+### How MC/DC Facilitates External Training
+
+| Phase | MC/DC Role | Description |
+|--------|-------------|-------------|
+| **Sampling** | Built-in | MC/DC asynchronously collects representative values, respecting `sample_p` and `sample_window_duration`. |
+| **Spooling** | Built-in | Samples are written to `spool_dir` in raw form, easy to process externally. |
+| **Training** | Optional External | You can disable internal trainer (`enable_training=false`) and rely on external pipelines. |
+| **Reloading** | Built-in | `mcdc reload` dynamically loads new or updated dictionaries into memory. |
+| **Activation** | Automatic | Once reloaded, new dictionaries become immediately available for matching namespaces. |
