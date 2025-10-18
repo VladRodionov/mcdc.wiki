@@ -58,6 +58,13 @@ Useful for A/B testing or debugging.
 | **`mcdc reload [json]`** | Reloads manifests and dictionaries from disk without restarting the server. |
 | **`mcdc sampler [start stop status] [json]`** | Start, stop or request sampler status. Collecting data for external training. `status` supports JSON format output|
 
+All new commands follow the Memcached text protocol and can be tested via telnet or nc.
+
+Example:
+
+```bash
+printf "mcdc stats global json\r\n" | nc 127.0.0.1 11211
+```
 
 ## System Design
 
@@ -116,7 +123,7 @@ flowchart TD
 | **Component** | **Role** | **Description** |
 |----------------|----------|-----------------|
 | **Core Engine** | Data path | Integrates compression/decompression logic directly into Memcached’s item storage layer. Intercepts `set`, `get`, `replace`, `add`, etc  commands. |
-| **Trainer Thread** | Background worker | Periodically samples recent data, trains new Zstd dictionaries, and replaces less efficient ones. Uses configurable parameters like `min_training_size` and `retraining_interval_s`. |
+| **Trainer Thread** | Background worker | Periodically samples recent data, trains new Zstd dictionaries, and replaces less efficient ones. Uses configurable parameters like `min_training_size` and `retraining_interval`. |
 | **GC Thread** | Garbage collection | Cleans up outdated or underperforming dictionaries, ensuring that disk and memory resources remain balanced. |
 | **Dictionary Store** | Dictionary management | Manages loading, reloading, and activation of Zstd dictionaries from disk. Parses manifest (`.mf`) files, tracks dictionary metadata, and handles runtime mapping of key prefixes (namespaces) to dictionary IDs. |
 | **Efficiency Module** | Compression analytics | Continuously evaluates compression efficiency, tracking ratio trends and savings. Interfaces with the Stats module. |
