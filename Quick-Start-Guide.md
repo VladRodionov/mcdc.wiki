@@ -346,8 +346,8 @@ Start `mcdc` with a user-provided configuration file:
 | `dict_dir` | `path` | Directory with dictionaries (`.dict`) and manifests (`.mf`). | Required when `enable_dict=true`. Used by `mcdc reload`. |
 | `dict_size` | `size` | Target Zstd dictionary size (e.g., `64K`, `128K`, `1M`). | 64–256 KB is typical; larger is not always better. |
 | `comp_level` | `int` | Zstd compression level (1–22). | `1–3` fast, `4–7` better ratio. |
-| `min_comp_size` | `bytes` | Minimum item size to compress. | 32 B works well for small-object caches. |
-| `max_comp_size` | `bytes` | Maximum item size to compress. | 128–256 KB typical, depends on data; prevents high CPU usage on huge items. |
+| `min_comp_size` | `size` | Minimum item size to compress. | 32 B works well for small-object caches. |
+| `max_comp_size` | `size` | Maximum item size to compress. | 128–256 KB typical, depends on data; prevents high CPU usage on huge items. |
 
 ### B) Training (Internal)
 
@@ -355,7 +355,7 @@ Start `mcdc` with a user-provided configuration file:
 |--------|------|------------------|------|
 | `enable_training` | `bool` | Enables internal trainer thread. | Disable when using external dictionary pipeline. |
 | `retraining_interval` | `duration` | Minimum time between training cycles. | 1–4 h recommended for production. |
-| `min_training_size` | `bytes` | Minimum accumulated sample bytes before training starts. | Leave `0` to rely on trainer logic; otherwise 8–64 MB typical. |
+| `min_training_size` | `size` | Minimum accumulated sample bytes before training starts. | Leave `0` to rely on trainer logic; otherwise 8–64 MB typical. |
 | `ewma_alpha` | `fraction` | Smoothing factor for compression efficiency trend. | `0.2` = moderate smoothing. |
 | `retrain_drop` | `fraction` | Relative efficiency drop to trigger re-training. | `0.05-0.1` is common; 0.12 = 12 % decrease. |
 | `train_mode` | `enum` | `fast` or `optimize` training algorithm. | `fast` = less CPU, quicker; `optimize` = higher ratio. |
