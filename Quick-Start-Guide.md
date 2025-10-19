@@ -367,7 +367,7 @@ Start `mcdc` with a user-provided configuration file:
 |--------|------|------------------|------|
 | `enable_sampling` | `bool` | Collects samples of cached data for training/analysis. | Required for external trainers. |
 | `sample_p` | `fraction` | Probability of sampling each write. | Start with `0.01–0.05`; adjust by workload. |
-| `sample_window_duration` | `seconds` | Time window for sampling duration. | 0 - no time limit |
+| `sample_window_duration` | `duration` | Time window for sampling duration. | 0 - no time limit |
 | `spool_dir` | `path` | Directory where sample files are stored. | Must be writable; shared with external trainer. |
 | `spool_max_bytes` | `size` | Maximum file size for samples. | Prevents disk overgrowth; 64–256 MB typical. |
 
