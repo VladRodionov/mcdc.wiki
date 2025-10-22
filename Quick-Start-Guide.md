@@ -468,7 +468,7 @@ printf "mcdc sampler start\r\n" | nc host port
 Check periodically status:
 
 ```bash
-printf "mcdc sampler status\r\n" | nc host port
+printf "mcdc sampler status json\r\n" | nc host port
 {
 "configured": true,
 "running": false,
@@ -721,3 +721,45 @@ It is always present among the active namespaces and serves as the fallback scop
 | **Runtime mapping** | Built at startup or reload; maps prefixes → `dict_id`. |
 | **Default namespace** | Used when a key has no matching prefix. |
 | **Extensible design** | Future support for regex and grouping schemes. | 
+
+## Benchmarks
+
+This section includes reproducible [**membench**](https://github.com/carrotdata/membench) results comparing vanilla 
+Memcached 1.6.38 vs MC/DC under multiple datasets (tweets, JSON objects, and mixed workloads). For detailed descriptions 
+of the tests and workloads, please refer to the original benchmark repository (link above).
+
+> For datasets and benchmark desriptions please refer to the original [**membench**](https://github.com/carrotdata/membench) repo.
+
+Two MC/DC configurations have been compared:
+- Without dictionary compression:
+enable_comp=true, enable_dict=false — only standard Zstandard (zstd) compression is used, effectively emulating client-side compression.
+- With dictionary compression:
+enable_comp=true, enable_dict=true — full dictionary-based compression is enabled, allowing MCDC to automatically train and apply shared dictionaries.
+
+The results are summarized in Table 1 below.
+
+**Table 1. Memory footprint per dataset (lower is better) and relative efficiency gain of MCDC vs Memcached.**
+
+| Server / Dataset            | airbnb | amazon | arxiv | dblp | github | ohio | reddit | spotify | twitter |
+|-----------------------------|:------:|:------:|:-----:|:----:|:------:|:----:|:------:|:-------:|:-------:|
+| **memcached 1.6.38 (zstd)** |  19.9  |  19.2  | 21.0  | 19.1 |  14.3  | 9.4  |  13.2  |  21.2   |  12.3   |
+| **mcdc (zstd+dict)**        |  10.6  |  14.2  | 13.6  | 11.0 |   7.0  | 6.9  |   4.4  |   8.5   |   6.7   |
+| **Efficiency gain**         | +88%   | +35%   | +54%  | +74% | +104%  | +36% | +200%  | +149%   |  +84%   |
+
+*Notes:* “Efficiency gain” is computed as **(memcached / mcdc – 1)*100%**.  
+Values are in GBs (e.g., memory bytes per dataset); smaller numbers indicate better efficiency.
+
+![Benchmark chart](https://github.com/user-attachments/assets/d8ad1729-bfd7-48fd-8712-de31f6461b85)
+
+### Quick analysis
+
+- **Overall:** MCDC typically delivers **~1.8–1.9×** better memory efficiency (geometric mean ≈ **1.85×**).  
+- **Best cases:** **reddit (+200%)** and **spotify (+149%)** show the strongest wins—high structural similarity benefits dictionary compression most.  
+- **Moderate cases:** **amazon (+35%)** and **ohio (+36%)** still see meaningful gains, indicating some cross-object redundancy.  
+- **Averages:** Baseline average = **16.62**, MCDC average = **9.21** → ~**44.6%** absolute reduction in average footprint.
+
+>⚠️ Take these results with a grain of salt.
+>Although the datasets used in these benchmarks are real (not synthetic), they may not perfectly represent your own workloads — your mileage may vary (YMMV).
+>The only publicly credible efficiency figure I’m aware of comes from the Facebook Engineering Blog, reporting about +40% memory efficiency increase
+>(40% more data stored in a same amount of memory). Depending on your data patterns, you may see more — or less.
+  
