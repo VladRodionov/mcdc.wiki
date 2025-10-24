@@ -783,7 +783,7 @@ The write benchmark results reveal predictable throughput reductions when MC/DC�
 - Across all datasets, throughput dropped between 24% and 48%, with the most pronounced decreases for arxiv (-48%) and airbnb (-41%), suggesting heavier compression work on large or text-heavy payloads.
 - Moderate degradation for workloads like dblp, github, and ohio (−25–35%) indicates efficient compression at manageable CPU cost.
 - The average performance drop across all datasets is roughly −35%, which is in line with expectations for server-side compression with mid-level Zstd settings.
-Despite the reduced throughput, MC/DC achieves up to 2× memory savings, which can easily offset CPU costs in memory-bound caching scenarios.
+Despite the reduced throughput, MC/DC achieves up to 7× memory savings (`reddit` dataset), which can easily offset CPU costs in memory-bound caching scenarios.
 
 In short: MC/DC trades ~30–40% write throughput for major RAM efficiency gains, making it ideal for workloads where memory density and cache capacity matter more than raw write speed.
 
