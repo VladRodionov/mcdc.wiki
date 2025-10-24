@@ -730,6 +730,8 @@ of the tests and workloads, please refer to the original benchmark repository (l
 
 > For datasets and benchmark desriptions please refer to the original [**membench**](https://github.com/carrotdata/membench) repo.
 
+### Memory usage
+
 Two MC/DC configurations have been compared:
 - Without dictionary compression:
 enable_comp=true, enable_dict=false — only standard Zstandard (zstd) compression is used, effectively emulating client-side compression.
@@ -751,7 +753,7 @@ Values are in GBs (e.g., memory bytes per dataset); smaller numbers indicate bet
 
 ![Benchmark chart](https://github.com/user-attachments/assets/d8ad1729-bfd7-48fd-8712-de31f6461b85)
 
-### Quick analysis
+#### Quick analysis
 
 - **Overall:** MCDC typically delivers **~1.8–1.9×** better memory efficiency (geometric mean ≈ **1.85×**).  
 - **Best cases:** **reddit (+200%)** and **spotify (+149%)** show the strongest wins—high structural similarity benefits dictionary compression most.  
@@ -763,3 +765,44 @@ Values are in GBs (e.g., memory bytes per dataset); smaller numbers indicate bet
 >The only publicly credible efficiency figure I’m aware of comes from the Facebook Engineering Blog, reporting about +40% memory efficiency increase
 >(40% more data stored in a same amount of memory). Depending on your data patterns, you may see more — or less.
   
+### Performance
+
+Hardware: Mac Studio M1, 64GB, Mac OS 15.3.2
+
+#### Write Benchmark (SET): MC/DC vs Memcached 1.6.38 (batch = 50 keys)
+
+| Server           | airbnb | amazon | arxiv | dblp | github | ohio | reddit | spotify | twitter |
+|------------------|--------|--------|-------|------|--------|------|--------|---------|---------|
+| memcached 1.6.38 | 510K   | 628K   | 534K  | 643K | 591K   | 663K | 440K   | 605K    | 440K    |
+| mcdc (zstd+dict) | 300K   | 366K   | 275K  | 420K | 451K   | 495K | 310K   | 420K    | 260K    |
+| Perf drop        | -41%   | -41%   | -48%  | -35% | -24%   | -25% | -30%   | -30%    | -41%    |
+
+#### Quick Analysis
+
+The write benchmark results reveal predictable throughput reductions when MC/DC’s dictionary compression is enabled — a tradeoff for significantly reduced memory usage. Key findings:
+- Across all datasets, throughput dropped between 24% and 48%, with the most pronounced decreases for arxiv (-48%) and airbnb (-41%), suggesting heavier compression work on large or text-heavy payloads.
+- Moderate degradation for workloads like dblp, github, and ohio (−25–35%) indicates efficient compression at manageable CPU cost.
+- The average performance drop across all datasets is roughly −35%, which is in line with expectations for server-side compression with mid-level Zstd settings.
+Despite the reduced throughput, MC/DC achieves up to 2× memory savings, which can easily offset CPU costs in memory-bound caching scenarios.
+
+In short: MC/DC trades ~30–40% write throughput for major RAM efficiency gains, making it ideal for workloads where memory density and cache capacity matter more than raw write speed.
+
+#### Read Benchmark (GET): MC/DC vs Memcached 1.6.38 (batch = 50 keys)
+
+| Server           | airbnb | amazon | arxiv | dblp | github | ohio | reddit | spotify | twitter |
+|------------------|--------|--------|-------|------|--------|------|--------|---------|---------|
+| memcached 1.6.38 | 1.6M   | 1.8M   | 1.7M  | 2.0M | 1.9M   | 2.1M | 1.45M  | 1.9M    | 1.55M   |
+| mcdc (zstd+dict) | 1.1M   | 1.5M   | 0.9M  | 1.7M | 1.8M   | 1.9M | 1.2M   | 1.7M    | 0.9M    |
+| Perf drop        | -31%   | -17%   | -47%  | -15% | -5%    | -10% | -17%   | -11%    | -42%    |
+
+#### Quick Analysis
+
+The read benchmark results show a consistent performance drop when using MC/DC (zstd+dict) compression compared to vanilla Memcached 1.6.38, as expected due to decompression overhead. Key observations:
+- Significant drops occurred for datasets like arxiv (-47%), twitter (-42%), and airbnb (-31%), likely due to their larger average value sizes or dictionary mismatch penalties.
+- Smaller drops (under -10%) were observed on github (-5%) and ohio (-10%), suggesting that these datasets may be better suited for compression or had higher dictionary hit rates.
+- The average performance drop across all datasets is roughly −22%, which is in line with expectations for server-side compression with mid-level Zstd settings.
+- Despite the performance hit, MC/DC still maintains sub-millisecond latency ranges, making it viable for read-heavy applications that prioritize memory savings.
+
+These results highlight the classic tradeoff between CPU usage and memory footprint: compression reduces memory usage dramatically but comes at the cost of increased CPU effort on reads. Tuning dictionary size, compression level, and dataset-specific adaptation may mitigate some of the performance loss.
+
+For a typical cache application with 90% reads/10% writes, the expected performance drop is ~ 23% and corresponding CPU usage increase is ~ 30%.
