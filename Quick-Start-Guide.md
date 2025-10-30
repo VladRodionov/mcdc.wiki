@@ -479,12 +479,12 @@ printf "mcdc sampler status json\r\n" | nc host port
 
 ```
 
-2. **External Trainer**: The samples are transferred to an external training system (e.g., a workstation or cluster) where larger, more accurate dictionaries can be trained using the Zstd CLI or a custom script:
+2. **External Trainer**: The samples are transferred to an external training system (e.g., a workstation or cluster) where larger, more accurate dictionaries can be trained using the Zstd CLI or a custom script (for a better dictionary efficiency parse a sample file and  put all samples as a separate files into a training samples directory):
 
 ```bash
 zstd --train samples/* -o dicts/new_dict_2025_10_17.dict --maxdict=131072
 ```
-
+2. **Manifest** Create manifest file (.mf) for a dictionary.
 3. **Deployment**: The resulting .dict and .mf (manifest, more about manifest files in a later sections) files are copied into MC/DC’s configured dict_dir on each node.
 
 4. **Reload**: Run `mcdc reload` to refresh in-memory dictionaries:
@@ -574,9 +574,10 @@ id = 6
 - `namespaces` — List of namespaces (see next section). If none are defined, this must include the `default` namespace.  
 - `created` — Date and time of file creation in **RFC 3339** format (required for version tracking and GC decisions).  
 - `level` - compression level a dictionary was trained with.
-- `id` — Dictionary ID assigned by the MC/DC runtime. When a file is created during external training, omit this field or set it to `0`.  
+- `id` — Dictionary ID assigned by the MC/DC runtime. When a file is created during external training, omit this field or set it to `0.`
+   MC/DC runtime assigns IDs automatically for a new dictionaries. One exception to this rule: if you disable MC/DC internal training you   may control ID assignment yourselves, just make sure you understand all the consequences (IDs collisions).    
 
-Manifest file acts as a bridge between MC/DC runtime and external dictionary trainers — enabling safe reloads and validation.
+Summary: Manifest file acts as a bridge between MC/DC runtime and external dictionary trainers — enabling safe reloads and validation.
 
 ### Why Manifests Are Important
 
@@ -769,7 +770,7 @@ Values are in GBs (e.g., memory bytes per dataset); smaller numbers indicate bet
 
 Hardware: Mac Studio M1, 64GB, Mac OS 15.3.2
 
-#### Write Benchmark (SET): MC/DC vs Memcached 1.6.38 (batch = 50 keys)
+#### Write Benchmark (SET): MC/DC vs Memcached 1.6.38 (batch = 50 keys), RPS
 
 | Server           | airbnb | amazon | arxiv | dblp | github | ohio | reddit | spotify | twitter |
 |------------------|--------|--------|-------|------|--------|------|--------|---------|---------|
@@ -787,7 +788,7 @@ Despite the reduced throughput, MC/DC achieves up to 7× memory savings (`reddit
 
 In short: MC/DC trades ~30–40% write throughput for major RAM efficiency gains, making it ideal for workloads where memory density and cache capacity matter more than raw write speed.
 
-#### Read Benchmark (GET): MC/DC vs Memcached 1.6.38 (batch = 50 keys)
+#### Read Benchmark (GET): MC/DC vs Memcached 1.6.38 (batch = 50 keys), RPS
 
 | Server           | airbnb | amazon | arxiv | dblp | github | ohio | reddit | spotify | twitter |
 |------------------|--------|--------|-------|------|--------|------|--------|---------|---------|
