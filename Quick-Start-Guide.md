@@ -281,7 +281,7 @@ flowchart TB
     E4 -->|false| NOP[No-op]
 ```
 - EWMA (Exponential Weighted Moving Average) smooths spiky workloads.
-- Training fires when windows are “mature” enough to be meaningful.
+- Training fires when windows are “mature” enough (there is a minimum retraining interval which can be configured) to be meaningful. 
 
 ## MC/DC Configuration Guide
 
@@ -321,7 +321,7 @@ spool_max_bytes=64MB
 Validate at runtime:
 
 ```bash
-printf "mcdc config [json]\r\n" | nc 127.0.0.1 11211
+printf "mcdc config [json]\r\n" | nc host port
 ```
 
 Start `mcdc` with a user-provided configuration file:
@@ -671,7 +671,7 @@ prefix → dict_id → dictionary file
 |--------|-----------|
 | **Lookup** | When compressing or decompressing, MC/DC compares the key prefix against the loaded namespace list. |
 | **Priority** | If multiple dictionaries specify overlapping prefixes, the first loaded manifest wins (future versions may support priority order). |
-| **Fallback** | Keys that don’t match any prefix fall into the built-in **`default`** namespace (no dictionary or plain Zstd compression). |
+| **Fallback** | Keys that don’t match any prefix fall into the built-in **`default`** namespace. |
 | **Reload** | When `mcdc reload` runs, the mapping is rebuilt from manifests — newly added prefixes or dictionaries become active instantly. |
 
 ### Viewing Namespaces
