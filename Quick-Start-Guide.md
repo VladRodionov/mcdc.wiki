@@ -753,6 +753,7 @@ The results are summarized in Table 1 below.
 Values are in GBs (e.g., memory bytes per dataset); smaller numbers indicate better efficiency.
 
 ![Benchmark chart](https://github.com/user-attachments/assets/d8ad1729-bfd7-48fd-8712-de31f6461b85)
+Fig 1. Memory usage (GBs)
 
 #### Quick analysis
 
@@ -778,6 +779,9 @@ Hardware: Mac Studio M1, 64GB, Mac OS 15.3.2
 | mcdc (zstd+dict) | 300K   | 366K   | 275K  | 420K | 451K   | 495K | 310K   | 420K    | 260K    |
 | Perf drop        | -41%   | -41%   | -48%  | -35% | -24%   | -25% | -30%   | -30%    | -41%    |
 
+![Benchmark chart](https://github.com/user-attachments/assets/1c84631e-2579-4b5e-9896-e9ad43949f02)
+Picture 2. Write (SET) performance (Kops)
+
 #### Quick Analysis
 
 The write benchmark results reveal predictable throughput reductions when MC/DC’s dictionary compression is enabled — a tradeoff for significantly reduced memory usage. Key findings:
@@ -795,6 +799,9 @@ In short: MC/DC trades ~30–40% write throughput for major RAM efficiency gains
 | memcached 1.6.38 | 1.6M   | 1.8M   | 1.7M  | 2.0M | 1.9M   | 2.1M | 1.45M  | 1.9M    | 1.55M   |
 | mcdc (zstd+dict) | 1.1M   | 1.5M   | 0.9M  | 1.7M | 1.8M   | 1.9M | 1.2M   | 1.7M    | 0.9M    |
 | Perf drop        | -31%   | -17%   | -47%  | -15% | -5%    | -10% | -17%   | -11%    | -42%    |
+
+![Benchmark chart](https://github.com/user-attachments/assets/b700a9c2-b129-4d5a-bea6-f266e1627d6b)
+Picture 3. Read (GET) performance (Mops)
 
 #### Quick Analysis
 
